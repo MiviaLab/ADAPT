@@ -1,0 +1,25 @@
+# =====================================================================================
+# It is the main configuration file for the audio-video modalities.
+# It contains the following fields:
+# - data_folder: path to the folder containing the data for the demo;
+# - config_path: path to the sub configuration file;
+# - task: the task we want to implement;
+# - checkpoint_folder: path to the folder containing the .ckpt files of the model to employ for the demo;
+# - model_class: python class which defines the model's architecture and behavior;
+# - optimize: flag used to optimize (using TensorRT), or not, the model of interest.
+# -------------------------------------------------------------------------------------
+# For a singletask network:
+# - task: EMOTION (or AGE)
+# - model_class: models.single_tasks.SingleTask
+# -------------------------------------------------------------------------------------
+# For a multitask network:
+# - task: null
+# - model_class: models.multitask.MultiTask
+# =====================================================================================
+
+data_folder: ./demo/data
+config_path: ./conf/demo_sub_config.yml
+task: null
+checkpoint_folder: ./logs/LoRA_rank8/multimodal/MT-nvidiaVideoEnc-nvidiaAudioEnc
+model_class: models.multitask.MultiTask
+optimize: false

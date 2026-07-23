@@ -1,0 +1,242 @@
+# =============================================================================================
+# It is the sub configuration file.
+# It defines a complete pipeline for Audio-Visual emotion/feature analysis.
+# 
+# MAIN SECTIONS:
+# 1. AUDIO: Defines waveform preprocessing (16kHz, 30s segments) and feature extraction
+#    (Mel Spectrograms, MFCCs). Includes configurations for SOTA encoders like HuBERT, 
+#    Wav2Vec2, and Conformer, most using Temporal Pooling to aggregate sequence data.
+# 
+# 2. VIDEO: Configures various 3D and 2D-plus-temporal backbones (SlowFast, R(2+1)D, Swin3d, 
+#    ConvNext). Includes specific preprocessing parameters (mean/std, resizing, frame counts) 
+#    tailored for each model's architecture.
+# 
+# 3. MULTIMODAL: Specifies the main aspects for the Multi-Layer Perceptron (MLP) architecture,
+#    optimizer, scheduler and GradNorm algorithm.
+# 
+# 4. TRAIN/FACE DETECTOR: Setup for PyTorch Lightning trainer, data augmentation 
+#    (RandAugment), and the S3FD face detection/cropping logic used on the CREMA-D dataset.
+# =============================================================================================
+
+audio:
+  preprocess:
+    waveform:
+      sample_rate: 16000  # Hz
+      fixed_time: 30      # sec (Whisper Large v3 works on 30-sec long audio signals)
+      pad_value: 0
+      pad_mode: constant
+    
+    mel_spectogram:
+      n_fft: 400        # computational dimension of the Fast Fourier Transform, in terms of audio samples ([512, 400])
+      n_mels: 128       # number of Mel frequency bands
+      hop_length: -1    # distance between two adjacent frames (it is automatically set in utils\preprocess.py), in terms of audio samples between them
+      win_length: -1    # frame length (it is automatically set in utils\preprocess.py), in terms of audio samples in it
+      window_fn: hann   # window function
+      normalized: true
+    
+    mfcc:
+      n_mfcc: 128
+      log_mels: true
+      melkwargs: -1 # automatically set (equal to mel_spectogram)
+  
+  models:
+    conformer:
+      num_heads: 4
+      ffn_dim: 128
+      num_layers: 4
+      depthwise_conv_kernel_size: 31
+      input_dim: -1 # automatically set
+      dropout: 0.2
+      temporal_pooling: true # null if not needed
+  
+    hubert:
+      model: base
+      temporal_pooling: true # null if not needed
+    
+    wav2vec2:
+      model: base
+      temporal_pooling: true # null if not needed
+
+    nvidiaAudioEnc:
+      output_dim: 1280
+      temporal_pooling: true                  # null if not needed
+      fine_tuning: "none"                     # "none" to avoid fine-tuning (otherwise, specify "lora" or "vpt")
+      # Fine-tuning techniques:
+      # 1. LoRA
+      lora:                                   
+        r: 16                                    # rank
+        alpha: 32                               # scaling factor (= 2*r typically)
+        target_modules: ["q_proj", "v_proj"]    # "all-linear" to reproduce the QLoRA behavior
+      # 2. VPT
+      vpt:
+        num_prompts: 30
+        type: "deep"                          # specify "deep" or "shallow"
+
+video:
+  slowfast:
+    params:
+      model: "50"
+      head: false
+      kernel_size_slow: null #[1, 7, 7]
+      kernel_size_fast: null #[25, 7, 7]
+      slow_fast_concat: true
+      temporal_pooling: true
+
+    preprocess:
+      mean: [0.45, 0.45, 0.45]
+      std: [0.225, 0.225, 0.225]
+      center_crop: 256
+      side_scale: 256
+      alpha: 4
+      num_frames: 32
+
+  r2plus1d:
+    params:
+      head: false
+      temporal_pooling: true
+
+    preprocess:
+      mean: [0.45, 0.45, 0.45]
+      std: [0.225, 0.225, 0.225]
+      center_crop: 256
+      h: 256
+      w: 256
+      num_frames: 16
+
+  resnet3d:
+    params:
+      head: false
+      temporal_pooling: true
+
+    preprocess:
+      mean: [0.45, 0.45, 0.45]
+      std: [0.225, 0.225, 0.225]
+      center_crop: 256
+      side_scale: 256
+      num_frames: 8
+
+  swin3d:
+    params:
+      head: false
+      model: small
+      weights: kinetics-imagenets
+    preprocess:
+      mean: [0.485, 0.456, 0.406]
+      std: [0.229, 0.224, 0.225]
+      center_crop: 224
+      h: 256
+      w: 256
+      num_frames: 32
+
+  convnext:
+    params:
+      head: false
+      temporal_pooling: true
+      model: small
+      attention:
+        num_heads: 4
+        dropout: 0.2
+
+    preprocess:
+      mean: [0.485, 0.456, 0.406]
+      std: [0.229, 0.224, 0.225]
+      center_crop: 224
+      h_t: 236
+      w_t: 236
+      h_s: 230
+      w_s: 230
+      h_b: 232
+      w_b: 232
+      h_l: 232
+      w_l: 232
+      num_frames: 32
+  
+  nvidiaVideoEnc:
+
+    params:
+      output_dim: 1024                          # feature vector dimension
+      temporal_pooling: true                    # null if not needed
+      fine_tuning: "none"                     # "none" to avoid fine-tuning (otherwise, specify "lora" or "vpt")
+      # Fine-tuning techniques:
+      # 1. LoRA
+      lora:                                   
+        r: 16                                    # rank
+        alpha: 32                               # scaling factor (= 2*r typically)
+        target_modules: ["q_proj", "v_proj"]    # "all-linear" to reproduce the QLoRA behavior
+      # 2. VPT
+      vpt:
+        num_prompts: 30
+        type: "deep"                          # specify "deep" or "shallow"
+
+    # The following info are used into utils/preprocess.py
+    preprocess:
+      h: 336                                    # image height (useful for the CentreCrop transformation)
+      w: 336                                    # image width (useful for the CentreCrop transformation)
+      side_scale: 336                           # useful for the image resize
+      mean: [0.48145466, 0.4578275, 0.40821073] # standard values for OpenAI CLIP models
+      std: [0.26862954, 0.26130258, 0.27577711] # standard values for OpenAI CLIP models
+      num_frames: 16                             # if 0, no downsampling 
+    
+
+multimodal:
+  MLP:
+    in_channels: -1 # automatically set
+    hidden_channels: [512, 256, 128, -1] # automatically set based on the number of classes
+    dropout: 0.15
+    activation_layer: torch.nn.GELU
+    norm_layer: torch.nn.LayerNorm
+  
+  optimizer:
+    name: torch.optim.AdamW
+    lr: 0.00005
+  
+  scheduler: 
+    name: torch.optim.lr_scheduler.ReduceLROnPlateau # null if not needed
+    patience: 4
+    threshold: 0.0001
+  
+  gradnorm:
+    alpha: 1.5
+    num_of_tasks: 2
+    accumulate_grad_batches: 1
+  
+train:
+  batch_size: 16
+  num_workers: 32
+  face_crop: true
+  green_screen_train: false
+  green_screen_val: false
+  green_screen_test: false
+
+  randaugment:
+    num_ops: 3                                    # number of transformations applied to each sample
+    magnitude: 7                                  # intensity of each transformation
+    prob: 0.25                                    # probability to apply the augmentation
+
+  trainer:
+    max_epochs: 200
+    min_epochs: null
+    accelerator: gpu
+    num_nodes: 1
+    log_every_n_steps: 15
+    accumulate_grad_batches: 1  # 1 if automatic optimization is disabled
+    
+    callbacks:  # null if not needed
+      - callback: lightning.pytorch.callbacks.ModelSummary
+      - callback: lightning.pytorch.callbacks.LearningRateMonitor
+      - callback: lightning.pytorch.callbacks.EarlyStopping
+        monitor: val_MT_loss
+        min_delta: 0.01       # if the monitored loss does't improve of at least 0.01 for tot epochs, the training is arrested
+        patience: 10
+        verbose: true
+      - callback: lightning.pytorch.callbacks.ModelCheckpoint
+        monitor: val_MT_loss
+        mode: min
+        filename: "{epoch:02d}-{val_MT_loss:.2f}"
+
+faceDetector:
+  weights: ./models/FaceDetector/s3fd/sfd_face.pth
+  confidence_threshold: 0.9
+  folder_path: datasets/datasets/CREMA-D
+  dataset_path: /Users/loren/Documents/GitHub/MultiModalMultitask/datasets/datasets/CREMA-D/VideoFlash
+  padding_bb: 1.7

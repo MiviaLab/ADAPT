@@ -1,0 +1,7 @@
+Filename,Source,Emotion,Gender
+demo_m_neutral,PhoneCamera,Neutral,Male
+demo_f_disgust,PhoneCamera,Disgust,Female
+demo_f_happy,PhoneCamera,Happy,Female
+demo_m_fear,PhoneCamera,Fearful,Male
+demo_m_angry,PhoneCamera,Angry,Male
+demo_m_sad,PhoneCamera,Sad,Male

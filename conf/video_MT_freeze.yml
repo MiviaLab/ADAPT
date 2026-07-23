@@ -1,0 +1,29 @@
+# =====================================================================================
+# It is the main configuration file for the video modality.
+# It contains the following fields:
+# - data_folder: path to the folder containing the dataset of interest;
+# - config_path: path to the sub configuration file;
+# - task: the task we want to implement;
+# - checkpoint_folder: path to folder containing .ckpt files;
+# - data_class: python class used to manage the dataset;
+# - model_class: python class which defines the model's architecture and behavior;
+# - audio_class: python class which defines the audio encoder;
+# - video_class: python class which defines the video encoder.
+# -------------------------------------------------------------------------------------
+# To develop a singletask network:
+# - task: EMOTION (or AGE)
+# - model_class: models.single_tasks.SingleTask
+# -------------------------------------------------------------------------------------
+# To develop a multitask network:
+# - task: null
+# - model_class: models.multitask.MultiTask
+# =====================================================================================
+
+data_folder: ./datasets/datasets/CREMA-D
+config_path: ./conf/multitask/config_unimodal_freeze.yml
+task: null
+checkpoint_folder: ./logs/Freeze_OLD
+data_class: datasets.CremaDataset.CremaDataset
+model_class: models.multitask.MultiTask
+audio_class: null
+video_class: models.video_models.NvidiaAVLMVideoEncoder
