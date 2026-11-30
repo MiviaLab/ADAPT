@@ -52,13 +52,13 @@ class SingleTask(pl.LightningModule):
             self.confusion_matrix = MultiClassConfusionMatrixMetric(num_classes=num_classes, labels=labels)
             
             # test metric
-            self.f1_score_micro = c_metrics.F1Score(task=self.task_type, num_classes=num_classes, average="micro")
-            self.f1_score_macro = c_metrics.F1Score(task=self.task_type, num_classes=num_classes, average="macro")
-            self.precision_micro = c_metrics.Precision(task=self.task_type, num_classes=num_classes, average="micro")
-            self.precision_macro = c_metrics.Precision(task=self.task_type, num_classes=num_classes, average="macro")
-            self.recall_micro = c_metrics.Recall(task=self.task_type, num_classes=num_classes, average="micro")
-            self.recall_macro = c_metrics.Recall(task=self.task_type, num_classes=num_classes, average="macro")
-            self.war = c_metrics.Recall(task=self.task_type, num_classes=num_classes, average="weighted")
+            self.f1_score_micro = c_metrics.F1Score(task="multiclass", num_classes=num_classes, average="micro")
+            self.f1_score_macro = c_metrics.F1Score(task="multiclass", num_classes=num_classes, average="macro")
+            self.precision_micro = c_metrics.Precision(task="multiclass", num_classes=num_classes, average="micro")
+            self.precision_macro = c_metrics.Precision(task="multiclass", num_classes=num_classes, average="macro")
+            self.recall_micro = c_metrics.Recall(task="multiclass", num_classes=num_classes, average="micro")
+            self.recall_macro = c_metrics.Recall(task="multiclass", num_classes=num_classes, average="macro")
+            self.war = c_metrics.Recall(task="multiclass", num_classes=num_classes, average="weighted")
 
             self._label_idx = 0
             self._step = self._classification_step
@@ -85,13 +85,13 @@ class SingleTask(pl.LightningModule):
             self.confusion_matrix = BinaryConfusionMatrixMetric(labels=labels)
            
             # test metric
-            self.f1_score_micro = c_metrics.F1Score(task=self.task_type, num_classes=num_classes, average="micro")
-            self.f1_score_macro = c_metrics.F1Score(task=self.task_type, num_classes=num_classes, average="macro")
-            self.precision_micro = c_metrics.Precision(task=self.task_type, num_classes=num_classes, average="micro")
-            self.precision_macro = c_metrics.Precision(task=self.task_type, num_classes=num_classes, average="macro")
-            self.recall_micro = c_metrics.Recall(task=self.task_type, num_classes=num_classes, average="micro")
-            self.recall_macro = c_metrics.Recall(task=self.task_type, num_classes=num_classes, average="macro")
-            self.war = c_metrics.Recall(task=self.task_type, num_classes=num_classes, average="weighted")
+            self.f1_score_micro = c_metrics.F1Score(task="multiclass", num_classes=num_classes, average="micro")
+            self.f1_score_macro = c_metrics.F1Score(task="multiclass", num_classes=num_classes, average="macro")
+            self.precision_micro = c_metrics.Precision(task="multiclass", num_classes=num_classes, average="micro")
+            self.precision_macro = c_metrics.Precision(task="multiclass", num_classes=num_classes, average="macro")
+            self.recall_micro = c_metrics.Recall(task="multiclass", num_classes=num_classes, average="micro")
+            self.recall_macro = c_metrics.Recall(task="multiclass", num_classes=num_classes, average="macro")
+            self.war = c_metrics.Recall(task="multiclass", num_classes=num_classes, average="weighted")
 
             self._label_idx = 2
             self._step = self._classification_step

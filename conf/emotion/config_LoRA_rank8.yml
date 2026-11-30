@@ -201,7 +201,7 @@ multimodal:
     accumulate_grad_batches: 1
   
 train:
-  batch_size: 8
+  batch_size: 4               # reduced from 8 to 4 (OOM on A100 80GB), accumulate_grad_batches 4 -> 8: same effective batch (32)
   num_workers: 32
   face_crop: true
   green_screen_train: false
@@ -219,7 +219,7 @@ train:
     accelerator: gpu
     num_nodes: 1
     log_every_n_steps: 15
-    accumulate_grad_batches: 4  # 1 if automatic optimization is disabled
+    accumulate_grad_batches: 8  # 1 if automatic optimization is disabled (was 4 with batch_size 8)
     
     callbacks:  # null if not needed
       - callback: lightning.pytorch.callbacks.ModelSummary
@@ -233,6 +233,7 @@ train:
         monitor: val_loss
         mode: min                                               # save the checkpoint corresponding to the epoch where the monitored metric (i.e. val_loss) has the lowest value
         filename: "{epoch:02d}-{val_loss:.2f}"
+        save_last: true             # needed to resume a training split across several SLURM jobs
 
 faceDetector:
   weights: ./models/FaceDetector/s3fd/sfd_face.pth

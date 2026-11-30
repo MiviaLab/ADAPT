@@ -1,0 +1,39 @@
+# Python caches and build artifacts
+__pycache__/
+*.py[cod]
+*.egg-info/
+.ipynb_checkpoints/
+.pytest_cache/
+.mypy_cache/
+
+# Tool and model caches
+.cache/
+.tmp/
+wandb/
+lightning_logs/
+
+# Editor and OS files
+.vscode/
+.idea/
+.DS_Store
+*.swp
+
+# Training outputs and checkpoints
+logs/
+*.ckpt
+*.log
+
+# Face detector weights (downloaded automatically on first run, see docs/03-prepare-data.md)
+models/FaceDetector/s3fd/sfd_face.pth
+
+# Raw data (downloaded separately, see docs/02-download-dataset.md and docs/09-ravdess.md)
+datasets/datasets/
+
+# Local cluster settings and cluster-specific scripts (see slurm/cluster.env.example)
+slurm/cluster.env
+slurm/bad_nodes.txt
+slurm/queue_submitter*.py
+slurm/reeval_gender_metrics.sh
+slurm/submit_chain.sh
+slurm/train_ravdess.sh
+slurm/zero_shot_abl_st.sh

@@ -233,6 +233,7 @@ train:
         monitor: val_loss # nome della metrica salvata in tb con il metodo log
         mode: min
         filename: "{epoch:02d}-{val_loss:.2f}"
+        save_last: true             # needed to resume a training split across several SLURM jobs
 
 faceDetector:
   weights: ./models/FaceDetector/s3fd/sfd_face.pth

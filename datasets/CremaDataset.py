@@ -10,6 +10,7 @@ from utils.misc import get_root_path
 import pickle
 import pandas as pd
 import torchvision.transforms.v2 as v2 
+from collections import Counter
 
 '''
 The following files have been removed from "VideoFlash", "AudioWAV" folders and "summaryTable.csv" file:
@@ -34,6 +35,12 @@ PATH_MIT = os.path.join(PATH, "MIT_indoor", "indoorCVPR_09", "Images")
 
 
 class CremaDataset(torch.utils.data.Dataset):
+
+    # Dataset layout (overridden by the subclasses managing other datasets, e.g. RavdessDataset)
+    VIDEO_FOLDER = "VideoFlash"
+    AUDIO_FOLDER = "AudioWAV"
+    VIDEO_EXT = ".flv"
+    AUDIO_EXT = ".wav"
 
     emotion_labels = { #emotion:int_label
         "ANG":0,
@@ -111,18 +118,7 @@ class CremaDataset(torch.utils.data.Dataset):
             label_dir = root
 
         if not role:
-            demographics_path = os.path.join(self.root, "VideoDemographics.csv")
-            emotion_path = os.path.join(self.root, "summaryTable.csv")
-
-            df = pd.read_csv(demographics_path)
-            df["Sex"] = df["Sex"].replace(self.gender_labels)
-            self.demografics_dict = {row["ActorID"]: {"gender": row["Sex"], "age": row["Age"]} for _, row in df.iterrows()}
-
-            df = pd.read_csv(emotion_path)
-            df["Emotion"] = df["FileName"].str.split("_").str[2]
-            df["Emotion"] = df["Emotion"].replace(self.emotion_labels)
-            self.emotion_dict = {row["FileName"]: row["Emotion"] for _, row in df.iterrows()}
-            self.filename_list = df["FileName"].tolist()
+            df = self._read_all_annotations()
             
         else: 
     
@@ -136,17 +132,14 @@ class CremaDataset(torch.utils.data.Dataset):
             self.filename_list = df["Filename"].tolist()
 
         # ------------- Filtering -------------
-        # Ignore the name of the files not having a counterpart in the Audiowav and VideoFlash Directories.
+        # Ignore the name of the files not having a counterpart in the audio and video directories.
         # This disalignment has been noticed in the case of test.csv, train.csv and val.csv 
         # (i.e. when the 'role' attribute is specified).
         # However, this problem has been handled in this part of the code in order to be more general.
         filtered_list = []
         for filename in self.filename_list:
-            video_path = os.path.join(self.root, "VideoFlash", filename + ".flv")
-            audio_path = os.path.join(self.root, "AudioWAV", filename + ".wav")
-
-            video_exists : bool = os.path.exists(video_path)
-            audio_exists : bool = os.path.exists(audio_path)
+            video_exists : bool = os.path.exists(self._video_path(filename))
+            audio_exists : bool = os.path.exists(self._audio_path(filename))
 
             if video_exists and audio_exists:
                 filtered_list.append(filename)
@@ -173,6 +166,10 @@ class CremaDataset(torch.utils.data.Dataset):
                 # Pre-load face bounding boxes from pickle files to enable fast spatial 
                 # cropping and avoid real-time face detection during training
                 self.face_dict = {}
+                missing = [f for f in self.filename_list if not os.path.exists(os.path.join(face_folder, f + ".pkl"))]
+                if missing:
+                    raise FileNotFoundError(f"[{self.role}] {len(missing)} face bounding box files missing in {face_folder} (e.g. {missing[:5]}). "
+                                            "Run the face detector first.")
                 for filename in self.filename_list:
                     path = os.path.join(face_folder, filename + ".pkl")
                     with open(path, 'rb') as f:
@@ -183,8 +180,53 @@ class CremaDataset(torch.utils.data.Dataset):
         
         if audio:
             self.audio_preprocesser = AudioPreProcesser(config_path=config_path, model_name=audio)
+
+        self._print_summary()
+
+
+    def _print_summary(self):
+        '''Debug print: number of actors/clips and label distribution of the loaded subset.'''
+        role = self.role if self.role else 'All'
+        actors = sorted({self._get_actor_from_filename(f) for f in self.filename_list})
+        id2emo = {v: k for k, v in self.emotion_labels.items()}
+        id2gen = {v: k for k, v in self.gender_labels.items()}
+        emo_count = Counter(id2emo.get(self.emotion_dict[f], self.emotion_dict[f]) for f in self.filename_list)
+        gen_actor = Counter(id2gen.get(self.demografics_dict[a]["gender"], self.demografics_dict[a]["gender"]) for a in actors)
+        print(f"[{type(self).__name__}][{role}] root: {self.root}")
+        print(f"[{type(self).__name__}][{role}] clips: {len(self.filename_list)} | actors: {len(actors)} {dict(gen_actor)} -> {actors}")
+        print(f"[{type(self).__name__}][{role}] clips per emotion: {dict(sorted(emo_count.items()))}")
+        print(f"[{type(self).__name__}][{role}] modalities: video={self.video_preprocesser is not None}, audio={self.audio_preprocesser is not None}, "
+              f"face crop={getattr(self, 'face_dict', None) is not None}")
         
     
+    def _read_all_annotations(self):
+        '''
+        Reads the labels of the whole dataset (used when no role is specified).
+        It fills self.demografics_dict, self.emotion_dict and self.filename_list and returns the annotations dataframe.
+        '''
+        demographics_path = os.path.join(self.root, "VideoDemographics.csv")
+        emotion_path = os.path.join(self.root, "summaryTable.csv")
+
+        df = pd.read_csv(demographics_path)
+        df["Sex"] = df["Sex"].replace(self.gender_labels)
+        self.demografics_dict = {row["ActorID"]: {"gender": row["Sex"], "age": row["Age"]} for _, row in df.iterrows()}
+
+        df = pd.read_csv(emotion_path)
+        df["Emotion"] = df["FileName"].str.split("_").str[2]
+        df["Emotion"] = df["Emotion"].replace(self.emotion_labels)
+        self.emotion_dict = {row["FileName"]: row["Emotion"] for _, row in df.iterrows()}
+        self.filename_list = df["FileName"].tolist()
+        return df
+
+
+    def _video_path(self, filename):
+        return os.path.join(self.root, self.VIDEO_FOLDER, filename + self.VIDEO_EXT)
+
+
+    def _audio_path(self, filename):
+        return os.path.join(self.root, self.AUDIO_FOLDER, filename + self.AUDIO_EXT)
+
+
     def _get_actor_from_filename(self, filename):
         return int(filename.split("_")[0])
 
@@ -256,10 +298,7 @@ class CremaDataset(torch.utils.data.Dataset):
         return v2.functional.to_dtype(video_tensor, torch.float32, scale=True)   
 
     def _load_video(self, filename):
-        file_path = os.path.join(self.root, "VideoFlash", filename + ".flv")
-
-        frames : list = self.video_preprocesser.video2frames(file_path=file_path, ext=".flv")
-        frames, indicies = self.video_preprocesser.uniform_sampling(frames)
+        frames, indicies = self._read_sampled_frames(filename)
 
         rgb = True
         if self.green_screen:
@@ -275,6 +314,12 @@ class CremaDataset(torch.utils.data.Dataset):
             x_video = self.frames_augment(x_video)  # (time, channels, h, w)
             
         return x_video
+
+
+    def _read_sampled_frames(self, filename):
+        '''Reads the video and returns the uniformly sampled frames along with their indices.'''
+        frames : list = self.video_preprocesser.video2frames(file_path=self._video_path(filename), ext=self.VIDEO_EXT)
+        return self.video_preprocesser.uniform_sampling(frames)
 
 
     def _replace_green_screen_frames(self, frames : list, show=False):
@@ -343,8 +388,7 @@ class CremaDataset(torch.utils.data.Dataset):
     
 
     def _load_audio(self, filename):
-        file_path = os.path.join(self.root, "AudioWAV", filename + ".wav")
-        waveform, sr = torchaudio.load(file_path, normalize=True)   # waveform (channel, time)
+        waveform, sr = torchaudio.load(self._audio_path(filename), normalize=True)   # waveform (channel, time)
         waveform = self.audio_preprocesser.resample_audio(waveform, sr)
         waveform = self.audio_preprocesser.fix_audio_length(waveform) 
         return self.audio_preprocesser.load_audio_from_model(waveform)

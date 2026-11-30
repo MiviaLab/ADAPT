@@ -1,3 +1,4 @@
+import time
 import numpy as np
 import albumentations as A
 import pickle
@@ -154,11 +155,17 @@ class VideoPreProcesser():
             if(ext not in file_path):
                 raise Exception(f"file must be in {ext} format!")
 
+        # Opening is retried: on the shared filesystem a video can occasionally fail to open (transient I/O error),
+        # which would otherwise make the whole training crash (video2frames returning None)
         cap = cv2.VideoCapture(file_path)
-        
+        for attempt in range(5):
+            if cap.isOpened():
+                break
+            print(f"Warning: unable to open video {file_path} (attempt {attempt + 1}/5), retrying", flush=True)
+            time.sleep(2)
+            cap = cv2.VideoCapture(file_path)
         if not cap.isOpened():
-            print("Error: Unable to open video.")
-            return
+            raise IOError(f"Unable to open video {file_path}")
 
         frame_count = 0
         frame_list = []

@@ -235,3 +235,47 @@ if __name__ == '__main__':
     # out = blocks(x)
     # print(out.shape)
     # print(create_hidden_channels_MLP_resnet(emb, 2, 128))
+
+def load_init_checkpoint(model : nn.Module, ckpt_path : str, exclude_prefixes : Tuple[str, ...] = ("gradnorm.",)):
+    '''
+    Initializes the model weights from a checkpoint trained on another dataset (e.g. CREMA-D -> RAVDESS fine-tuning).
+    Unlike resuming a training (Trainer.fit(ckpt_path=...)), only the weights are loaded: optimizer, scheduler and
+    epoch counter start from scratch.
+
+    The tensors whose shape differs from the current model (e.g. the last layer of the emotion head, 6 vs 8 classes)
+    are discarded and keep their random initialization. The tensors starting with one of `exclude_prefixes` are not
+    loaded (by default the GradNorm task weights, which are re-initialized to 1 for the new dataset).
+
+    Args:
+        model (nn.Module): the model to initialize.
+        ckpt_path (str): path to the .ckpt file.
+        exclude_prefixes (tuple): prefixes of the state_dict keys not to be loaded.
+    '''
+    print(f"[init_ckpt] Loading weights from: {ckpt_path}")
+    ckpt_state = torch.load(ckpt_path, map_location="cpu", weights_only=False)["state_dict"]
+    model_state = model.state_dict()
+
+    to_load, shape_mismatch, excluded = {}, [], []
+    for k, v in ckpt_state.items():
+        if k.startswith(exclude_prefixes):
+            excluded.append(k)
+        elif k in model_state and model_state[k].shape != v.shape:
+            shape_mismatch.append(f"{k}: ckpt {tuple(v.shape)} vs model {tuple(model_state[k].shape)}")
+        else:
+            to_load[k] = v
+
+    missing, unexpected = model.load_state_dict(to_load, strict=False)
+    # missing keys that are not explained by a shape mismatch or by an exclusion are suspicious
+    discarded = {s.split(":")[0] for s in shape_mismatch} | set(excluded)
+    really_missing = [k for k in missing if k not in discarded]
+
+    print(f"[init_ckpt] tensors in ckpt: {len(ckpt_state)} | in model: {len(model_state)} | loaded: {len(to_load) - len(unexpected)}")
+    print(f"[init_ckpt] discarded for shape mismatch (re-initialized): {len(shape_mismatch)}")
+    for s in shape_mismatch:
+        print(f"[init_ckpt]    {s}")
+    print(f"[init_ckpt] excluded by prefix {exclude_prefixes} (re-initialized): {excluded}")
+    print(f"[init_ckpt] missing in ckpt (re-initialized): {len(really_missing)} {really_missing[:20]}")
+    print(f"[init_ckpt] unexpected (in ckpt, not in model, ignored): {len(unexpected)} {list(unexpected)[:20]}")
+    if really_missing or unexpected:
+        print("[init_ckpt] WARNING: the checkpoint does not match the model architecture (check the configuration files)")
+    return {"shape_mismatch": shape_mismatch, "excluded": excluded, "missing": really_missing, "unexpected": list(unexpected)}

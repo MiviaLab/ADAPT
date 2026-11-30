@@ -1,6 +1,5 @@
 from models.audio_models import *
 from models.video_models import *
-from datasets.CremaDataset import CremaDataset
 from torch.utils.data import DataLoader
 import warnings
 import lightning as pl
@@ -31,13 +30,16 @@ def set_seed(seed):
     random.seed(seed)
     pl.seed_everything(seed, workers=True) # useful in DataLoader
 
-set_seed(SEED)
-
 # Command-line parsing
 parser = argparse.ArgumentParser()
 parser.add_argument("--conf", type=str, default=None) # optional argument to specify the configuration file
 parser.add_argument("--kfold", type=int, default=None) # optional argument for k-fold cross validation
+parser.add_argument("--seed", type=int, default=SEED) # seed for the (pseudo)random number generators
+parser.add_argument("--checkpoint_folder", type=str, default=None) # optional override of the checkpoint_folder of the main configuration file
 args = parser.parse_args() # read the command-line arguments
+print(f"[{os.path.basename(__file__)}] args: {vars(args)}")
+
+set_seed(args.seed)
 
 ############################################################################################
 # -------------------------- Main Configuration File Processing -------------------------- #
@@ -49,8 +51,13 @@ args = parser.parse_args() # read the command-line arguments
 loader = YAMLLoader(config_path=os.path.join(get_root_path(), 'conf', args.conf))
 settings = loader.get_settings()
 data_folder = settings.pop("data_folder")
+# relative paths are resolved with respect to the project root
+data_folder = data_folder if os.path.isabs(data_folder) else os.path.normpath(os.path.join(get_root_path(), data_folder))
 config_path = settings.pop('config_path')
 checkpoint_folder = settings.pop('checkpoint_folder')
+if args.checkpoint_folder:
+    checkpoint_folder = args.checkpoint_folder
+print(f"Checkpoint folder: {checkpoint_folder}")
 task = settings.pop("task")
 
 # Print the task to complete: emotion recog., gender recog. or both
@@ -67,6 +74,7 @@ data_class = settings['data_class']
 video_class = settings['video_class']
 audio_class = settings['audio_class']
 model_class = settings['model_class']
+print(f"Dataset class: {data_class.__name__} | data folder: {data_folder} | emotion classes: {len(data_class.emotion_labels)} {list(data_class.emotion_labels)}")
 
 # Print the modality employed by the current model
 if video_class and audio_class:
@@ -97,7 +105,7 @@ face_folder = os.path.join(data_folder, "face_pickle") if settings["face_crop"] 
 green_screen = settings["green_screen_test"]
 print(f"Green screen test: {green_screen}")
 
-test_set = CremaDataset(model.encoders_name, role="test", face_folder=face_folder, config_path=config_path, green_screen=green_screen, kfold=args.kfold)
+test_set = data_class(model.encoders_name, root=data_folder, role="test", face_folder=face_folder, config_path=config_path, green_screen=green_screen, kfold=args.kfold)
 
 batch_size = settings["batch_size"]
 num_workers = settings["num_workers"]
@@ -109,6 +117,9 @@ settings : dict = loader.get_settings(["trainer"])
 settings.pop("callbacks")
 
 name = model.name if args.kfold is None else f"{model.name}/kfold_{args.kfold}"
+if args.seed != SEED:
+    name = f"{name}/seed_{args.seed}" # runs with different seeds must not resume from each other
+print(f"Run name: {name}")
 
 # Get the checkpoint corresponding to the best model version 
 # (i.e. the one corresponding to the lowest validation loss value)
@@ -116,7 +127,7 @@ name = model.name if args.kfold is None else f"{model.name}/kfold_{args.kfold}"
 # NOTE the checkpoint files are named in the following way: "epoch=XX-val_loss=X.XX.ckpt" 
 #       (in the single task scenario) or "epoch=XX-val_MT_loss=X.XX.ckpt" (in the multi task scenario)
 ckpt_list = find_files(checkpoint_folder, '.ckpt')
-matching_ckpts = [model for model in ckpt_list if (name in model and "loss" in model and "loss=-" not in model)]
+matching_ckpts = [model for model in ckpt_list if (f"{name}/version_" in model and "loss" in model and "loss=-" not in model)]
 pattern = re.compile(r"loss=([0-9]*\.?[0-9]+)")
 try:
     best_ckpt = min(matching_ckpts, key=lambda path: float(pattern.search(path).group(1)))

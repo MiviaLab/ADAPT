@@ -1,4 +1,5 @@
 import os
+import numpy as np
 import pandas as pd
 import torchaudio
 import cv2
@@ -36,8 +37,21 @@ def cremaD_split(dataset_path, train_ratio=0.7, val_ratio=0.2, seed=42):
     emotions = emotions.rename(columns={"FileName": "Filename"})
     emotions = emotions.merge(demographics[["ActorID", "Sex"]], on="ActorID", how="left")
 
+    return _actor_level_split(emotions, demographics["ActorID"], dataset_path, train_ratio, val_ratio, seed)
+
+
+def _actor_level_split(annotations, actor_ids, dataset_path, train_ratio, val_ratio, seed):
+    '''
+    Actor-level split shared by all the datasets, so that the same procedure is applied to each of them.
+
+    Args:
+        annotations (pd.DataFrame): one row per clip, with columns Filename, ActorID, Sex, Emotion.
+        actor_ids (pd.Series): the actor IDs of the dataset (one per actor).
+        dataset_path (str): folder where train.csv, val.csv and test.csv are written.
+        train_ratio, val_ratio, seed: see cremaD_split.
+    '''
     # Shuffle actors (not clips) so that whole actors are assigned to a single split
-    actor_ids = demographics["ActorID"].sample(frac=1, random_state=seed).tolist()
+    actor_ids = actor_ids.sample(frac=1, random_state=seed).tolist()
     num_actors = len(actor_ids)
     num_train = int(num_actors * train_ratio)
     num_val = int(num_actors * val_ratio)
@@ -53,14 +67,113 @@ def cremaD_split(dataset_path, train_ratio=0.7, val_ratio=0.2, seed=42):
 
     result = {}
     for role, actors in actor_splits.items():
-        df = emotions[emotions["ActorID"].isin(actors)][["Filename", "ActorID", "Sex", "Emotion"]]
+        df = annotations[annotations["ActorID"].isin(actors)][["Filename", "ActorID", "Sex", "Emotion"]]
         out_path = os.path.join(dataset_path, f"{role}.csv")
         df.to_csv(out_path, index=False)
         print(f"[{role}] {len(df)} samples -> {out_path}")
         result[role] = df
 
+    _check_split(result, num_clips=len(annotations))
     return result
 
+
+def _check_split(result, num_clips):
+    '''Debug checks/prints on a generated split: actor overlap, coverage, gender and emotion distribution.'''
+    roles = list(result)
+    for i, r1 in enumerate(roles):
+        for r2 in roles[i + 1:]:
+            overlap = set(result[r1]["ActorID"]) & set(result[r2]["ActorID"])
+            print(f"[check] actor overlap {r1}/{r2}: {sorted(overlap) if overlap else 'none'}")
+
+    total = sum(len(df) for df in result.values())
+    print(f"[check] clips assigned: {total}/{num_clips}" + ("" if total == num_clips else "  <-- WARNING: some clips are not assigned"))
+
+    for role, df in result.items():
+        actors = df.drop_duplicates("ActorID")
+        sex_actors = actors["Sex"].value_counts().to_dict()
+        print(f"[check][{role}] actors: {sorted(actors['ActorID'].tolist())}")
+        print(f"[check][{role}] actors per sex: {sex_actors} | clips per sex: {df['Sex'].value_counts().to_dict()}")
+        print(f"[check][{role}] clips per emotion: {dict(sorted(df['Emotion'].value_counts().to_dict().items()))}")
+        if len(sex_actors) < 2:
+            print(f"[check][{role}] WARNING: only one sex in this split -> gender metrics on it are not meaningful")
+
+
+def ravdess_split(dataset_path, train_ratio=0.7, val_ratio=0.2, seed=42):
+    '''
+    Splits RAVDESS (speech, audio-video) into train/val/test CSV files consumed by
+    datasets.RavdessDataset.RavdessDataset (columns: Filename, ActorID, Sex, Emotion),
+    with exactly the same actor-level procedure used by cremaD_split.
+
+    RAVDESS has no annotation files: labels are parsed from the filenames of the
+    audio-video clips in <dataset_path>/Video (01-01-EE-II-SS-RR-AA.mp4). Only clips
+    with both the video and the audio (03-01-...wav) file are kept.
+    '''
+    from datasets.RavdessDataset import parse_ravdess_filename
+
+    video_dir = os.path.join(dataset_path, "Video")
+    audio_dir = os.path.join(dataset_path, "Audio")
+
+    rows, skipped = [], []
+    for f in sorted(os.listdir(video_dir)):
+        if not f.endswith(".mp4"):
+            continue
+        info = parse_ravdess_filename(f)
+        filename = f[:-len(".mp4")]
+        if info["modality"] != "01" or info["vocal_channel"] != "01":
+            skipped.append(f) # not an audio-video speech clip
+            continue
+        if not os.path.exists(os.path.join(audio_dir, "03" + filename[2:] + ".wav")):
+            skipped.append(f) # no audio counterpart
+            continue
+        rows.append({"Filename": filename, "ActorID": info["actor"], "Sex": info["sex"], "Emotion": info["emotion"]})
+
+    annotations = pd.DataFrame(rows, columns=["Filename", "ActorID", "Sex", "Emotion"])
+    print(f"RAVDESS clips: {len(annotations)} kept, {len(skipped)} skipped {skipped[:5]}")
+    if annotations.empty:
+        raise RuntimeError(f"No audio-video clip with its audio counterpart found in {video_dir} / {audio_dir}: run utils.prepare_ravdess first")
+
+    # sorted actor IDs, as in VideoDemographics.csv for CREMA-D
+    actor_ids = pd.Series(sorted(annotations["ActorID"].unique()), name="ActorID")
+    return _actor_level_split(annotations, actor_ids, dataset_path, train_ratio, val_ratio, seed)
+
+
+
+def ravdess_kfold(dataset_path, n_folds=5, n_val_actors=2, seed=42):
+    '''
+    Actor-level k-fold cross-validation of RAVDESS: every actor is in the test set of exactly one fold.
+    Male and female actors are shuffled and dealt to the folds separately, so that each test set contains both sexes.
+    The validation set has n_val_actors actors (half male, half female) taken from the remaining ones.
+    Starts from train.csv + val.csv + test.csv and writes <dataset_path>/kfold/kfold_<k>/{train,val,test}.csv.
+    '''
+    annotations = pd.concat([pd.read_csv(os.path.join(dataset_path, f"{r}.csv")) for r in ("train", "val", "test")], ignore_index=True)
+    actors = annotations.drop_duplicates("ActorID")
+    rng = np.random.RandomState(seed)
+    males = rng.permutation(actors[actors["Sex"] == "Male"]["ActorID"].to_numpy()).tolist()
+    females = rng.permutation(actors[actors["Sex"] == "Female"]["ActorID"].to_numpy()).tolist()
+    # the sequence of the females continues from the last fold of the males, so that the test sets have similar sizes
+    dealt = males + females
+    test_folds = [dealt[i::n_folds] for i in range(n_folds)]
+
+    results = {}
+    for k, test in enumerate(test_folds):
+        rest = [a for a in dealt if a not in test]
+        rest_m = [a for a in males if a in rest]
+        rest_f = [a for a in females if a in rest]
+        val = rest_m[:n_val_actors // 2] + rest_f[:n_val_actors - n_val_actors // 2]
+        train = [a for a in rest if a not in val]
+        folder = os.path.join(dataset_path, "kfold", f"kfold_{k}")
+        os.makedirs(folder, exist_ok=True)
+        result = {}
+        for role, ids in (("train", train), ("val", val), ("test", test)):
+            df = annotations[annotations["ActorID"].isin(ids)][["Filename", "ActorID", "Sex", "Emotion"]]
+            df.to_csv(os.path.join(folder, f"{role}.csv"), index=False)
+            result[role] = df
+        print(f"[fold {k}] actors -> train: {len(train)}, val: {sorted(val)}, test: {sorted(test)}")
+        _check_split(result, num_clips=len(annotations))
+        results[k] = result
+    tested = sorted(a for t in test_folds for a in t)
+    print(f"[check] every actor is tested exactly once: {tested == sorted(dealt)}")
+    return results
 
 
 ####### DATASET ANALYSES #######
@@ -129,15 +242,24 @@ def min_max_video_duration(path):
 if __name__ == "__main__":
     import argparse
 
-    parser = argparse.ArgumentParser(description="Split CREMA-D into train/val/test CSV files (actor-level split).")
-    parser.add_argument("--dataset_path", type=str, default=os.path.join("datasets", "datasets", "CREMA-D"),
-                        help="Path to the CREMA-D root folder (contains VideoDemographics.csv, summaryTable.csv, AudioWAV/, VideoFlash/).")
+    parser = argparse.ArgumentParser(description="Split CREMA-D or RAVDESS into train/val/test CSV files (actor-level split).")
+    parser.add_argument("--dataset", type=str, choices=["cremad", "ravdess"], default="cremad")
+    parser.add_argument("--dataset_path", type=str, default=None,
+                        help="Path to the dataset root folder (default: datasets/datasets/CREMA-D or datasets/datasets/RAVDESS). "
+                             "CREMA-D: contains VideoDemographics.csv, summaryTable.csv, AudioWAV/, VideoFlash/. RAVDESS: contains Video/, Audio/.")
     parser.add_argument("--train_ratio", type=float, default=0.7)
     parser.add_argument("--val_ratio", type=float, default=0.2)
     parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--kfold", type=int, default=None, help="RAVDESS only: number of actor-level folds (written in kfold/kfold_<k>)")
     args = parser.parse_args()
 
-    cremaD_split(args.dataset_path, args.train_ratio, args.val_ratio, args.seed)
+    print(f"Dataset: {args.dataset} | train_ratio: {args.train_ratio} | val_ratio: {args.val_ratio} | seed: {args.seed}")
+    if args.kfold:
+        ravdess_kfold(args.dataset_path or os.path.join("datasets", "datasets", "RAVDESS"), args.kfold, seed=args.seed)
+    elif args.dataset == "cremad":
+        cremaD_split(args.dataset_path or os.path.join("datasets", "datasets", "CREMA-D"), args.train_ratio, args.val_ratio, args.seed)
+    else:
+        ravdess_split(args.dataset_path or os.path.join("datasets", "datasets", "RAVDESS"), args.train_ratio, args.val_ratio, args.seed)
 
     # ----- Dataset analysis utilities (optional, run manually if needed) -----
     # path = './datasets/datasets/CREMA-D/AudioWAV'

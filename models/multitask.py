@@ -70,16 +70,18 @@ class MultiTask(pl.LightningModule):
         self.gen_train_accuracy = c_metrics.Accuracy(task=Tasks.GENDER.value)
         self.gen_val_accuracy = c_metrics.Accuracy(task=Tasks.GENDER.value)
         self.gen_test_accuracy = c_metrics.Accuracy(task=Tasks.GENDER.value)
+        # NOTE: with task="binary" torchmetrics ignores `average` and returns the metric of the positive class (Female):
+        # F1/precision/recall (UAR, WAR) of the gender are computed as multiclass metrics over the 2 classes instead
         self.gen_confusion_matrix = BinaryConfusionMatrixMetric(labels=gen_labels)
 
         # Test metrics
-        self.gen_f1_score_micro = c_metrics.F1Score(task=Tasks.GENDER.value, average='micro')
-        self.gen_f1_score_macro = c_metrics.F1Score(task=Tasks.GENDER.value, average="macro")
-        self.gen_precision_micro = c_metrics.Precision(task=Tasks.GENDER.value, average="micro")
-        self.gen_precision_macro = c_metrics.Precision(task=Tasks.GENDER.value, average="macro")
-        self.gen_recall_micro = c_metrics.Recall(task=Tasks.GENDER.value, average="micro")
-        self.gen_recall_macro = c_metrics.Recall(task=Tasks.GENDER.value, average="macro")
-        self.gen_war = c_metrics.Recall(task=Tasks.GENDER.value, average="weighted")
+        self.gen_f1_score_micro = c_metrics.F1Score(task="multiclass", num_classes=2, average='micro')
+        self.gen_f1_score_macro = c_metrics.F1Score(task="multiclass", num_classes=2, average="macro")
+        self.gen_precision_micro = c_metrics.Precision(task="multiclass", num_classes=2, average="micro")
+        self.gen_precision_macro = c_metrics.Precision(task="multiclass", num_classes=2, average="macro")
+        self.gen_recall_micro = c_metrics.Recall(task="multiclass", num_classes=2, average="micro")
+        self.gen_recall_macro = c_metrics.Recall(task="multiclass", num_classes=2, average="macro")
+        self.gen_war = c_metrics.Recall(task="multiclass", num_classes=2, average="weighted")
 
         ##############################################################
         # -------------------------- Loss -------------------------- #
@@ -213,10 +215,24 @@ class MultiTask(pl.LightningModule):
         gn_optimizer.zero_grad()
         self.manual_backward(L, retain_graph=True) # compute the gradients (retain_graph=True retain the computed gradients in order to compute GradNorm gradients)
         self.gradnorm.compute_grad_norm(losses, self.soft_sharing.shared_layer, net_optimizer, gn_optimizer, batch_idx) # GradNorm algorithm execution
+
+        # Release the references to the computational graph of this step (kept alive by retain_graph=True):
+        # otherwise the graph, with all the encoders activations, survives until the next step and the GPU memory doubles.
+        # It does not change the computation (GradNorm recomputes wL_t and L in the next forward).
+        self.gradnorm.wL_t = None
+        self.gradnorm.L = None
+        L = L.detach()
+        losses = {k: v.detach() for k, v in losses.items()}
+
         losses['MT'] = L # update the multitask loss
         self.register(losses, preds, labels, "train", on_step=False, on_epoch=True, logger=True)
-        
+
         # self._batch_log(self.current_epoch, self.global_step, "train", label)
+
+        # Debug: GPU memory in the first steps (it must not grow from one step to the next)
+        if batch_idx < 3 and self.current_epoch == 0 and torch.cuda.is_available():
+            print(f"\n[debug][train step {batch_idx}] GPU memory allocated: {torch.cuda.memory_allocated() / 2**30:.1f} GiB, "
+                  f"peak: {torch.cuda.max_memory_allocated() / 2**30:.1f} GiB | losses: { {k: round(v.item(), 4) for k, v in losses.items()} }")
 
         return L
 

@@ -463,10 +463,21 @@ class NvidiaAVLMVideoEncoder(VideoEncoder, nn.Module):
         self.norm = nn.LayerNorm(self.output_dim)
 
         # Load the pre-trained ViT-L/14 model
-        self.model = CLIPVisionModel.from_pretrained(
-            "openai/clip-vit-large-patch14-336",
-            use_safetensors=True # to avoid security problems (ex. the execution of malitious code) during the model execution
-        )
+        try:
+            self.model = CLIPVisionModel.from_pretrained(
+                "openai/clip-vit-large-patch14-336",
+                use_safetensors=True # to avoid security problems (ex. the execution of malitious code) during the model execution
+            )
+        except OSError:
+            # The main branch of the repository has no safetensors file and the transformers automatic conversion no longer
+            # works (the conversion bot account was renamed). The bot PR below contains the safetensors conversion of the same
+            # pytorch_model.bin (all the 592 tensors are identical).
+            print("[NvidiaAVLMVideoEncoder] safetensors not found on the main branch: loading the converted weights from refs/pr/20")
+            self.model = CLIPVisionModel.from_pretrained(
+                "openai/clip-vit-large-patch14-336",
+                use_safetensors=True,
+                revision="refs/pr/20"
+            )
         
         # Load the corresponding processor
         self.processor = CLIPImageProcessor.from_pretrained("openai/clip-vit-large-patch14-336")
