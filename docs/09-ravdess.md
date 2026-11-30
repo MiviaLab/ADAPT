@@ -17,11 +17,18 @@ datasets/datasets/RAVDESS/
 Labels come from the filename: `EE` is the emotion, `AA` the actor (odd = male, even = female). Emotions use the same indices as CREMA-D for the six shared classes (ANG 0, DIS 1, FEA 2, HAP 3, NEU 4, SAD 5) plus CAL 6 and SUR 7, see [datasets/RavdessDataset.py](../datasets/RavdessDataset.py).
 
 ## 9.2 Train / validation / test split
+**The splits used in the paper are provided with the repository**: `datasets/datasets/RAVDESS/{train,val,test}.csv` (80/10/10 of the actors with seed 42: 19 / 2 / 3 actors, 1140 / 120 / 180 clips) and the five actor-level folds in `datasets/datasets/RAVDESS/kfold/kfold_<k>/{train,val,test}.csv` (used with `train.py --kfold <k>`). The commands below regenerate them and overwrite the provided files.
+
 Same actor-level procedure (and same arguments) used for CREMA-D:
 ```bash
 python -m utils.dataset_analysis --dataset ravdess --train_ratio <r_train> --val_ratio <r_val> --seed 42
 ```
 It writes `train.csv`, `val.csv`, `test.csv` in `datasets/datasets/RAVDESS/` and prints the actors, the sex and the emotion distribution of each split, plus a warning if a split contains a single sex.
+
+The five folds are built from the union of the three files above (each fold tests on a different group of actors, the validation actors are drawn from the remaining ones):
+```bash
+python -m utils.dataset_analysis --dataset ravdess --kfold 5 --seed 42
+```
 
 ## 9.3 Face bounding boxes
 ```bash

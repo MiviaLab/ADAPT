@@ -22,7 +22,7 @@ Raw audio and video clips are independently pre-processed and passed to the moda
 
 ## Repository structure
 - **conf/**: YAML configuration files. Top-level files (e.g. `multimodal_MT_freeze.yml`) are passed to `train.py`/`test.py` via `--conf`; each one points to a "sub configuration" file under `conf/emotion/`, `conf/gender/` or `conf/multitask/` that holds the actual model/preprocessing/training hyperparameters.
-- **datasets/**: `CremaDataset`, the `torch.utils.data.Dataset` used to load CREMA-D (audio + video + labels). The raw data itself is **not** versioned (see [.gitignore](.gitignore)) and must be downloaded (step 2).
+- **datasets/**: `CremaDataset`, the `torch.utils.data.Dataset` used to load CREMA-D (audio + video + labels). The raw data itself is **not** versioned (see [.gitignore](.gitignore)) and must be downloaded (step 2); only the train/val/test split files used in the paper are included (`datasets/datasets/CREMA-D/` and `datasets/datasets/RAVDESS/`, see steps 3 and 9).
 - **models/**: audio/video encoders (`audio_models.py`, `video_models.py`), the single-task and multi-task heads (`single_tasks.py`, `multitask.py`), and the S3FD face detector (`FaceDetector/`) used for face cropping.
 - **utils/**: config loading (`yaml_loader.py`), misc helpers (`misc.py`), audio/video pre-processing (`preprocess.py`), and dataset preparation utilities (`dataset_analysis.py`, including the train/val/test split).
 - **demo/**: sample audio/video clips and a small pipeline (`demo_model.py`, `demo_run.py`, `demo_show.py`) to run inference on them with a trained checkpoint.

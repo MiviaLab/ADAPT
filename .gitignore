@@ -26,8 +26,20 @@ logs/
 # Face detector weights (downloaded automatically on first run, see docs/03-prepare-data.md)
 models/FaceDetector/s3fd/sfd_face.pth
 
-# Raw data (downloaded separately, see docs/02-download-dataset.md and docs/09-ravdess.md)
-datasets/datasets/
+# Raw data (downloaded separately, see docs/02-download-dataset.md and docs/09-ravdess.md).
+# Only the train/val/test split files used in the paper are versioned.
+datasets/datasets/*
+!datasets/datasets/CREMA-D/
+!datasets/datasets/RAVDESS/
+datasets/datasets/CREMA-D/*
+datasets/datasets/RAVDESS/*
+!datasets/datasets/CREMA-D/train.csv
+!datasets/datasets/CREMA-D/val.csv
+!datasets/datasets/CREMA-D/test.csv
+!datasets/datasets/RAVDESS/train.csv
+!datasets/datasets/RAVDESS/val.csv
+!datasets/datasets/RAVDESS/test.csv
+!datasets/datasets/RAVDESS/kfold/
 
 # Local cluster settings and cluster-specific scripts (see slurm/cluster.env.example)
 slurm/cluster.env

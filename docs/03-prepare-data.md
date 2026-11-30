@@ -17,7 +17,9 @@ A handful of CREMA-D clips are known to be corrupted or mislabeled (documented i
 ## 3.2 Train / validation / test split (required)
 `train.py`/`test.py` load data through `CremaDataset(..., role="train"|"val"|"test")`, which expects a single CSV per split — `datasets/datasets/CREMA-D/{train,val,test}.csv` — with columns `Filename, ActorID, Sex, Emotion`.
 
-Generate them with the actor-level split utility in [utils/dataset_analysis.py](../utils/dataset_analysis.py) (all clips from the same actor are kept together in one split, so no speaker leaks across train/val/test):
+**The split used in the paper is provided with the repository** (`datasets/datasets/CREMA-D/{train,val,test}.csv`: 72 / 9 / 10 actors, 5887 / 738 / 814 clips; 3 corrupted training clips are dropped by `CremaDataset` at loading time, hence 5884 training clips). Use it to reproduce the reported results and skip the command below, which would overwrite it.
+
+To create a different split, use the actor-level split utility in [utils/dataset_analysis.py](../utils/dataset_analysis.py) (all clips from the same actor are kept together in one split, so no speaker leaks across train/val/test):
 
 ```bash
 python -m utils.dataset_analysis --dataset_path datasets/datasets/CREMA-D --train_ratio 0.7 --val_ratio 0.2 --seed 42
